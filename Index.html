@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inchiostro e acqua</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100svh; font-family: Georgia, "Times New Roman", serif;
+    background: linear-gradient(180deg, #f7f1e5, #e9f0ee); color: #263238;
+    display: flex; flex-direction: column; align-items: center; padding: 14px;
+  }
+  h1 { font-size: 28px; font-weight: normal; margin: 4px 0 2px; letter-spacing: .5px; }
+  p.hint { margin: 0 0 12px; font-style: italic; color: #607078; text-align: center; }
+  #bowlWrap {
+    position: relative; width: min(94vw, 560px); height: min(62svh, 620px);
+    border-radius: 46% 54% 52% 48% / 42% 44% 56% 58%;
+    overflow: hidden; box-shadow: inset 0 0 0 3px rgba(255,255,255,.75),
+      inset 0 -28px 50px rgba(90,130,140,.18), 0 18px 40px rgba(60,80,90,.18);
+    background: radial-gradient(circle at 35% 25%, #ffffff, #dcefe9 55%, #bcd8d8);
+    touch-action: none; cursor: pointer;
+  }
+  canvas { width: 100%; height: 100%; display: block; }
+  #verses {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    padding: 34px; pointer-events: none; color: #20303a;
+    text-shadow: 0 1px 10px rgba(255,255,255,.9);
+  }
+  #verses div { font-size: clamp(19px, 5.4vw, 27px); line-height: 1.45; opacity: 0; transition: opacity 2.5s ease; }
+  .palette { display: flex; gap: 14px; margin: 18px 0 12px; }
+  .color {
+    width: 46px; height: 46px; border-radius: 50%; border: 3px solid rgba(255,255,255,.9);
+    box-shadow: 0 4px 14px rgba(0,0,0,.18); cursor: pointer; padding: 0;
+  }
+  .color.active { outline: 3px solid #263238; outline-offset: 3px; transform: scale(1.08); }
+  .buttons { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .buttons button {
+    font-family: inherit; font-size: 17px; padding: 11px 20px; border-radius: 999px;
+    border: 1px solid #9db8b4; background: rgba(255,255,255,.75); color: #263238; cursor: pointer;
+  }
+  .buttons button:active { transform: scale(.97); }
+</style>
+</head>
+<body>
+  <h1>Inchiostro e acqua</h1>
+  <p class="hint">Tocca l'acqua, lascia cadere i colori<br>e guarda i versi affiorare.</p>
+
+  <div id="bowlWrap">
+    <canvas id="water"></canvas>
+    <div id="verses"></div>
+  </div>
+
+  <div class="palette" id="palette"></div>
+
+  <div class="buttons">
+    <button id="newWater" type="button">Nuova acqua</button>
+    <button id="saveImage" type="button">Salva immagine</button>
+  </div>
+
+<script>
+const canvas = document.getElementById("water");
+const ctx = canvas.getContext("2d");
+const wrap = document.getElementById("bowlWrap");
+const versesBox = document.getElementById("verses");
+
+const colors = [
+  { name: "Blu notte", value: "38,64,120" },
+  { name: "Viola", value: "112,72,150" },
+  { name: "Verde acqua", value: "42,150,140" },
+  { name: "Rosa", value: "225,120,150" },
+  { name: "Oro", value: "205,155,55" }
+];
+
+const poems = [
+  ["L'acqua ricorda", "ogni colore che la sfiora,", "e piano piano", "lo trasforma in cielo."],
+  ["Una goccia cade,", "il silenzio si allarga,", "e dentro il cerchio", "nasce una piccola luna."],
+  ["Non serve correre:", "il fiume sa la strada,", "porta con sé le foglie", "e le parole leggere."],
+  ["Nel blu profondo", "dorme una storia antica,", "si sveglia soltanto", "se la tocchi piano."],
+  ["Carta, acqua, inchiostro:", "tre cose semplici", "per fare, in un attimo,", "un giardino che galleggia."]
+];
+
+let selected = colors[0].value;
+let drops = [];
+let poem = [];
+let drawing = false;
+let lastDrop = 0;
+let W = 0, H = 0;
+
+const palette = document.getElementById("palette");
+colors.forEach((c, i) => {
+  const b = document.createElement("button");
+  b.className = "color" + (i === 0 ? " active" : "");
+  b.title = c.name;
+  b.setAttribute("aria-label", c.name);
+  b.style.background = "radial-gradient(circle at 32% 28%, rgba(255,255,255,.85), rgb(" + c.value + ") 62%)";
+  b.onclick = () => {
+    selected = c.value;
+    document.querySelectorAll(".color").forEach(x => x.classList.remove("active"));
+    b.classList.add("active");
+  };
+  palette.appendChild(b);
+});
+
+function resize() {
+  const r = wrap.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = r.width; H = r.height;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+
+function newGame() {
+  drops = [];
+  poem = poems[Math.floor(Math.random() * poems.length)];
+  versesBox.innerHTML = poem.map(line => "<div>" + line + "</div>").join("");
+}
+document.getElementById("newWater").onclick = newGame;
+
+function addDrop(x, y) {
+  const blobs = [];
+  for (let i = 0; i < 7; i++) {
+    blobs.push({
+      dx: (Math.random() - .5) * .12,
+      dy: (Math.random() - .5) * .12,
+      r: .35 + Math.random() * .75,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+  drops.push({
+    x: x / W, y: y / H, color: selected,
+    born: performance.now(),
+    max: .13 + Math.random() * .17,
+    blobs: blobs
+  });
+  if (drops.length > 260) drops.shift();
+  updateVerses();
+}
+
+function updateVerses() {
+  const lines = versesBox.children;
+  for (let i = 0; i < lines.length; i++) {
+    const needed = 8 + i * 11;
+    lines[i].style.opacity = drops.length >= needed ? "1" : "0";
+  }
+}
+
+function pointerPos(e) {
+  const r = wrap.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+wrap.addEventListener("pointerdown", e => {
+  drawing = true;
+  wrap.setPointerCapture(e.pointerId);
+  const p = pointerPos(e);
+  addDrop(p.x, p.y);
+  lastDrop = performance.now();
+});
+wrap.addEventListener("pointermove", e => {
+  if (!drawing) return;
+  const now = performance.now();
+  if (now - lastDrop < 90) return;
+  const p = pointerPos(e);
+  addDrop(p.x, p.y);
+  lastDrop = now;
+});
+["pointerup", "pointercancel", "pointerleave"].forEach(ev =>
+  wrap.addEventListener(ev, () => drawing = false));
+
+function drawDrop(c, d, width, height, now, final) {
+  const age = final ? 1 : Math.min(1, (now - d.born) / 5200);
+  const ease = 1 - Math.pow(1 - age, 3);
+  const base = Math.min(width, height) * d.max * (0.12 + 0.88 * ease);
+  const alpha = 0.30 * (1 - age * 0.35);
+  c.save();
+  c.globalCompositeOperation = "multiply";
+  d.blobs.forEach(b => {
+    const wobble = final ? 1 : 1 + Math.sin(now / 1400 + b.phase) * 0.05;
+    const x = (d.x + b.dx * ease) * width;
+    const y = (d.y + b.dy * ease) * height;
+    const r = base * b.r * wobble;
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, "rgba(" + d.color + "," + alpha + ")");
+    g.addColorStop(0.65, "rgba(" + d.color + "," + (alpha * 0.55) + ")");
+    g.addColorStop(1, "rgba(" + d.color + ",0)");
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+  });
+  c.restore();
+}
+
+function draw(now) {
+  const g = ctx.createRadialGradient(W * .35, H * .25, 10, W / 2, H / 2, Math.max(W, H) * .75);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(.55, "#dcefe9");
+  g.addColorStop(1, "#b7d4d6");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  drops.forEach(d => drawDrop(ctx, d, W, H, now, false));
+  requestAnimationFrame(draw);
+}
+
+document.getElementById("saveImage").onclick = () => {
+  const out = document.createElement("canvas");
+  out.width = 1080; out.height = 1350;
+  const c = out.getContext("2d");
+  const g = c.createRadialGradient(380, 320, 40, 540, 620, 900);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(.55, "#dcefe9");
+  g.addColorStop(1, "#a9cdd2");
+  c.fillStyle = g;
+  c.fillRect(0, 0, out.width, out.height);
+  drops.forEach(d => drawDrop(c, d, out.width, out.height, 0, true));
+  c.fillStyle = "#20303a";
+  c.textAlign = "center";
+  c.font = "italic 54px Georgia, serif";
+  poem.forEach((line, i) => c.fillText(line, 540, 560 + i * 78));
+  c.font = "36px Georgia, serif";
+  c.fillText("Inchiostro e acqua", 540, 1260);
+  const a = document.createElement("a");
+  a.download = "inchiostro-e-acqua.png";
+  a.href = out.toDataURL("image/png");
+  a.click();
+};
+
+resize();
+newGame();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
